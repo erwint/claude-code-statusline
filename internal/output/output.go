@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/erwint/claude-code-statusline/internal/config"
 	"github.com/erwint/claude-code-statusline/internal/session"
@@ -651,9 +652,10 @@ func wrapUsageLine(mainLine string, usageParts []string, width int) string {
 	return combined
 }
 
-// visibleLen returns the printed width of s, ignoring ANSI escape sequences.
+// visibleLen returns the printed column width of s, ignoring ANSI escape
+// sequences and counting Unicode characters by display width.
 func visibleLen(s string) int {
-	return len(ansiRe.ReplaceAllLiteralString(s, ""))
+	return utf8.RuneCountInString(ansiRe.ReplaceAllLiteralString(s, ""))
 }
 
 // formatShortDuration formats duration for display (compact)

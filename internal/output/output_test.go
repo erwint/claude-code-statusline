@@ -1260,7 +1260,7 @@ func TestUsageWrapsToNextLine(t *testing.T) {
 		InfoMode:    "none",
 	}
 
-	t.Run("visibleLen strips ANSI", func(t *testing.T) {
+	t.Run("visibleLen strips ANSI and counts runes", func(t *testing.T) {
 		plain := "hello"
 		colored := colorRed + "hello" + colorReset
 		if visibleLen(plain) != 5 {
@@ -1268,6 +1268,11 @@ func TestUsageWrapsToNextLine(t *testing.T) {
 		}
 		if visibleLen(colored) != 5 {
 			t.Errorf("visibleLen(%q) = %d, want 5", colored, visibleLen(colored))
+		}
+		// Unicode block chars are 1 column each, not 3 bytes
+		bar := "[██████████] 48%"
+		if visibleLen(bar) != 16 {
+			t.Errorf("visibleLen(%q) = %d, want 16", bar, visibleLen(bar))
 		}
 	})
 
