@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -162,7 +163,8 @@ func FormatStatusLine(sess *types.SessionInput, git types.GitInfo, usage *types.
 		parts = append(parts, colorize(fmt.Sprintf("($%.2f)", sessionCost), colorCyan, bgCyan, cfg))
 	}
 
-	// API Usage info (at the end)
+	// API Usage info (at the end) — collected separately for auto-wrap
+	var usageParts []string
 	if usage != nil {
 		// 5-hour window
 		usageColor := colorGreen
@@ -216,7 +218,7 @@ func FormatStatusLine(sess *types.SessionInput, git types.GitInfo, usage *types.
 			}
 		}
 
-		parts = append(parts, colorize(usagePart, usageColor, usageBg, cfg))
+		usageParts = append(usageParts, colorize(usagePart, usageColor, usageBg, cfg))
 
 		// 7-day window
 		if usage.SevenDayPercent > 0 && !usage.SevenDayResetTime.IsZero() {
@@ -257,7 +259,7 @@ func FormatStatusLine(sess *types.SessionInput, git types.GitInfo, usage *types.
 				}
 			}
 
-			parts = append(parts, colorize(sevenDayPart, sevenDayColor, sevenDayBg, cfg))
+			usageParts = append(usageParts, colorize(sevenDayPart, sevenDayColor, sevenDayBg, cfg))
 		}
 	}
 
@@ -286,8 +288,9 @@ func FormatStatusLine(sess *types.SessionInput, git types.GitInfo, usage *types.
 		}
 	}
 
-	// Build the main status line
-	lines := []string{strings.Join(parts, " | ")}
+	// Build the main status line, wrapping usage to the next line if needed
+	mainLine := wrapUsageLine(strings.Join(parts, " | "), usageParts, termWidth())
+	lines := []string{mainLine}
 
 	// Build the activity line (tools, agents, todos, duration)
 	var activityParts []string
@@ -630,6 +633,27 @@ func formatTodoProgress(data *types.TranscriptData, cfg *config.Config) string {
 
 	// Just show progress
 	return colorize("▸", colorYellow, bgYellow, cfg) + " " + colorize(progress, colorGray, bgBlue, cfg)
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// wrapUsageLine appends usageParts to mainLine, wrapping them to the next line
+// when the combined result would exceed the terminal width.
+func wrapUsageLine(mainLine string, usageParts []string, width int) string {
+	if len(usageParts) == 0 {
+		return mainLine
+	}
+	usageSuffix := strings.Join(usageParts, " | ")
+	combined := mainLine + " | " + usageSuffix
+	if width > 0 && visibleLen(combined) > width && visibleLen(mainLine) <= width {
+		return mainLine + "\n" + usageSuffix
+	}
+	return combined
+}
+
+// visibleLen returns the printed width of s, ignoring ANSI escape sequences.
+func visibleLen(s string) int {
+	return len(ansiRe.ReplaceAllLiteralString(s, ""))
 }
 
 // formatShortDuration formats duration for display (compact)

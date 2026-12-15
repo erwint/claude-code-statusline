@@ -1252,6 +1252,82 @@ func TestMultiLineOutput(t *testing.T) {
 	})
 }
 
+// TestUsageWrapsToNextLine tests that usage limits wrap when terminal is narrow
+func TestUsageWrapsToNextLine(t *testing.T) {
+	cfg := &config.Config{
+		NoColor:     true,
+		DisplayMode: "colors",
+		InfoMode:    "none",
+	}
+
+	t.Run("visibleLen strips ANSI", func(t *testing.T) {
+		plain := "hello"
+		colored := colorRed + "hello" + colorReset
+		if visibleLen(plain) != 5 {
+			t.Errorf("visibleLen(%q) = %d, want 5", plain, visibleLen(plain))
+		}
+		if visibleLen(colored) != 5 {
+			t.Errorf("visibleLen(%q) = %d, want 5", colored, visibleLen(colored))
+		}
+	})
+
+	t.Run("usage on same line when fits", func(t *testing.T) {
+		withConfig(t, cfg, func() {
+			session := &types.SessionInput{
+				Model: &types.SessionModel{DisplayName: "S"},
+			}
+			usage := &types.UsageCache{
+				UsagePercent: 50.0,
+				ResetTime:    time.Now().Add(2 * time.Hour),
+			}
+			result := FormatStatusLine(session, types.GitInfo{}, usage, &types.TokenStats{}, "", "", false, nil)
+			// With no terminal width constraint (termWidth returns 0 in test), usage stays on same line
+			firstLine := strings.SplitN(result, "\n", 2)[0]
+			if !strings.Contains(firstLine, "50%") {
+				t.Errorf("expected usage on first line when terminal is wide, got: %q", result)
+			}
+		})
+	})
+
+	t.Run("wrapUsageLine helper", func(t *testing.T) {
+		main := "dir | main | Sonnet 4.5 | pro/5x | $10.00/m"
+		usage5h := "45% 2h30m"
+		usage7d := "25% 3d12h"
+
+		// Wide terminal: everything fits on one line
+		combined := main + " | " + usage5h + " | " + usage7d
+		got := wrapUsageLine(main, []string{usage5h, usage7d}, len(combined)+10)
+		if strings.Contains(got, "\n") {
+			t.Errorf("expected single line for wide terminal, got: %q", got)
+		}
+
+		// Narrow terminal: usage wraps to next line
+		got = wrapUsageLine(main, []string{usage5h, usage7d}, len(main)+5)
+		if !strings.Contains(got, "\n") {
+			t.Errorf("expected usage to wrap to next line, got: %q", got)
+		}
+		lines := strings.SplitN(got, "\n", 2)
+		if lines[0] != main {
+			t.Errorf("first line should be main parts, got: %q", lines[0])
+		}
+		if lines[1] != usage5h+" | "+usage7d {
+			t.Errorf("second line should be usage parts, got: %q", lines[1])
+		}
+
+		// Zero width: no wrapping
+		got = wrapUsageLine(main, []string{usage5h}, 0)
+		if strings.Contains(got, "\n") {
+			t.Errorf("expected no wrapping when width is 0, got: %q", got)
+		}
+
+		// No usage parts
+		got = wrapUsageLine(main, nil, 40)
+		if got != main {
+			t.Errorf("expected main unchanged when no usage, got: %q", got)
+		}
+	})
+}
+
 // TestSingleLineWhenNoActivity tests that output is single-line when no activity
 func TestSingleLineWhenNoActivity(t *testing.T) {
 	cfg := &config.Config{
